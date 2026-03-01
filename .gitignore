@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-ssr/
+*.local
+.env
+.env.*
+!.env.example
+.vercel/
+.firebase/
+firebase-debug.log*
+.DS_Store
+*.pem
+app-qrcode.png
+generate-qr.js
