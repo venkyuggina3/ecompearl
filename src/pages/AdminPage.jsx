@@ -1,4 +1,4 @@
-import { AlertTriangle, BarChart3, Eye, EyeOff, Lock, LogOut, Mail, Package, Pencil, Plus, Search, ShoppingBag, Trash2, TrendingUp, X } from 'lucide-react';
+import { AlertTriangle, BarChart3, Eye, EyeOff, FileText, Lock, LogOut, Mail, Package, Pencil, Plus, Search, ShoppingBag, Trash2, TrendingUp, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { db } from '../data/mockDb';
@@ -103,9 +103,9 @@ export default function AdminPage() {
             popularity: editProduct?.popularity || 50,
         };
         if (editProduct) {
-            await db.updateProduct(editProduct.id, data);
+            await db.updateProduct(editProduct.id, data, adminSession?.uid);
         } else {
-            await db.addProduct(data);
+            await db.addProduct(data, adminSession?.uid);
         }
         setEditProduct(null);
         setShowForm(false);
@@ -115,21 +115,21 @@ export default function AdminPage() {
     // ─── Delete Handler ─────────────────────────────────────
     const handleDelete = async (id, permanent) => {
         if (permanent) {
-            await db.deleteProduct(id);
+            await db.deleteProduct(id, adminSession?.uid);
         } else {
-            await db.toggleProductVisibility(id);
+            await db.toggleProductVisibility(id, adminSession?.uid);
         }
         setDeleteConfirm(null);
         refresh();
     };
 
     const handleToggleVisibility = async (id) => {
-        await db.toggleProductVisibility(id);
+        await db.toggleProductVisibility(id, adminSession?.uid);
         refresh();
     };
 
     const handleStatusChange = async (orderId, newStatus) => {
-        await db.updateOrderStatus(orderId, newStatus);
+        await db.updateOrderStatus(orderId, newStatus, adminSession?.uid);
         refresh();
     };
 
@@ -162,6 +162,9 @@ export default function AdminPage() {
                 </button>
                 <button className={tab === 'orders' ? 'active' : ''} onClick={() => setTab('orders')}>
                     <ShoppingBag size={14} /> Orders
+                </button>
+                <button className={tab === 'logs' ? 'active' : ''} onClick={() => setTab('logs')}>
+                    <FileText size={14} /> Logs
                 </button>
             </div>
 
@@ -400,6 +403,16 @@ export default function AdminPage() {
                             </table>
                         </div>
                     )}
+                </div>
+            )}
+            {/* ═══ Logs ═══ */}
+            {tab === 'logs' && (
+                <div className="admin-section">
+                    <div className="admin-section-header">
+                        <h2>📋 System Logs</h2>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-lighter)' }}>Real-time structured logs from all services</span>
+                    </div>
+                    <LogViewer />
                 </div>
             )}
         </div>

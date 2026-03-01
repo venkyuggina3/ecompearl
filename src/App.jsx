@@ -3,6 +3,7 @@ import { Outlet, Route, Routes } from 'react-router-dom';
 import BottomNav from './components/BottomNav';
 import Header from './components/Header';
 import { db } from './data/mockDb';
+import { LOG_SERVICE, logPageLoadPerformance, logger, setupGlobalErrorHandlers } from './utils/logger';
 
 import AdminPage from './pages/AdminPage';
 import CartPage from './pages/CartPage';
@@ -29,7 +30,18 @@ function Layout() {
 
 export default function App() {
     useEffect(() => {
-        db.init().catch(console.error);
+        // Set up global JS error handlers and performance logging
+        setupGlobalErrorHandlers();
+        logPageLoadPerformance();
+        logger.info(LOG_SERVICE.SYSTEM, 'Raja Pearl PWA started', {
+            userAgent: navigator.userAgent.slice(0, 120),
+            url: window.location.href,
+        });
+
+        // Initialize Firebase / seed database
+        db.init().catch((err) => {
+            logger.error(LOG_SERVICE.SYSTEM, 'DB init failed', { errorMessage: err.message });
+        });
     }, []);
 
     return (

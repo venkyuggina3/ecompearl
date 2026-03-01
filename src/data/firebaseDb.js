@@ -8,6 +8,7 @@ import {
     setDoc, updateDoc
 } from 'firebase/firestore';
 import { firestore } from '../firebase';
+import { LOG_SERVICE, logger, startTimer } from '../utils/logger';
 
 const COLLECTIONS = {
     products: 'products',
@@ -52,34 +53,36 @@ export const db = {
     // ─── Initialize (versioned seed) ────────────────────────
     init: async () => {
         try {
+            const timer = startTimer('DB Init');
             const metaRef = doc(firestore, COLLECTIONS.meta, 'seedVersion');
             const metaSnap = await getDoc(metaRef);
             const currentVersion = metaSnap.exists() ? metaSnap.data().version : 0;
 
             if (currentVersion < SEED_VERSION) {
-                console.log(`🌱 Seeding products (v${SEED_VERSION})...`);
-                // Delete old products
+                logger.info(LOG_SERVICE.SYSTEM, `Seeding products v${SEED_VERSION}`);
                 const oldSnap = await getDocs(collection(firestore, COLLECTIONS.products));
                 const deletePromises = oldSnap.docs.map(d => deleteDoc(d.ref));
                 await Promise.all(deletePromises);
-                // Seed fresh
                 await db.seedProducts();
                 await setDoc(metaRef, { version: SEED_VERSION, updatedAt: Date.now() });
-                console.log('✅ Seed complete.');
+                logger.info(LOG_SERVICE.SYSTEM, 'DB seed complete', { version: SEED_VERSION });
             }
+            timer.end(LOG_SERVICE.SYSTEM, { seedVersion: SEED_VERSION });
         } catch (err) {
-            console.warn('Firestore init error:', err.message);
+            logger.error(LOG_SERVICE.SYSTEM, 'Firestore init error', { errorMessage: err.message });
         }
     },
 
     // ─── Products ───────────────────────────────────────────
     getProducts: async (includeHidden = false) => {
         try {
+            const timer = startTimer('getProducts');
             const snap = await getDocs(collection(firestore, COLLECTIONS.products));
             const products = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            timer.end(LOG_SERVICE.PRODUCT, { count: products.length });
             return includeHidden ? products : products.filter(p => !p.hidden);
         } catch (err) {
-            console.error('getProducts error:', err);
+            logger.error(LOG_SERVICE.PRODUCT, 'getProducts failed', { errorMessage: err.message });
             return [];
         }
     },
@@ -89,7 +92,7 @@ export const db = {
             const snap = await getDocs(collection(firestore, COLLECTIONS.products));
             return snap.docs.map(d => ({ id: d.id, ...d.data() }));
         } catch (err) {
-            console.error('getAllProducts error:', err);
+            logger.error(LOG_SERVICE.PRODUCT, 'getAllProducts failed', { errorMessage: err.message });
             return [];
         }
     },
@@ -102,12 +105,12 @@ export const db = {
             const p = { id: snap.id, ...snap.data() };
             return p.hidden ? null : p;
         } catch (err) {
-            console.error('getProductById error:', err);
+            logger.error(LOG_SERVICE.PRODUCT, 'getProductById failed', { productId: id, errorMessage: err.message });
             return null;
         }
     },
 
-    addProduct: async (product) => {
+    addProduct: async (product, adminUid) => {
         try {
             const data = {
                 ...product,
@@ -119,45 +122,59 @@ export const db = {
                 createdAt: Date.now(),
             };
             const ref = await addDoc(collection(firestore, COLLECTIONS.products), data);
+            logger.info(LOG_SERVICE.PRODUCT, 'Product added', { productId: ref.id, productName: product.name, category: product.category, price: product.price, adminUid });
             return { id: ref.id, ...data };
         } catch (err) {
-            console.error('addProduct error:', err);
+            logger.error(LOG_SERVICE.PRODUCT, 'addProduct failed', { productName: product.name, errorMessage: err.message, adminUid });
             throw err;
         }
     },
 
-    updateProduct: async (id, updates) => {
+    updateProduct: async (id, updates, adminUid) => {
         try {
             const ref = doc(firestore, COLLECTIONS.products, id);
             await updateDoc(ref, updates);
             const snap = await getDoc(ref);
+            const fieldsChanged = Object.keys(updates);
+            logger.info(LOG_SERVICE.PRODUCT, 'Product updated', { productId: id, fieldsChanged, adminUid });
+            if (updates.price !== undefined) {
+                logger.warn(LOG_SERVICE.PRODUCT, 'Product price changed', { productId: id, newPrice: updates.price, adminUid });
+            }
+            if (updates.stock !== undefined) {
+                logger.info(LOG_SERVICE.PRODUCT, 'Product stock updated', { productId: id, newStock: updates.stock, adminUid });
+            }
             return { id: snap.id, ...snap.data() };
         } catch (err) {
-            console.error('updateProduct error:', err);
+            logger.error(LOG_SERVICE.PRODUCT, 'updateProduct failed', { productId: id, errorMessage: err.message, adminUid });
             throw err;
         }
     },
 
-    toggleProductVisibility: async (id) => {
+    toggleProductVisibility: async (id, adminUid) => {
         try {
             const ref = doc(firestore, COLLECTIONS.products, id);
             const snap = await getDoc(ref);
             if (snap.exists()) {
                 const hidden = !snap.data().hidden;
                 await updateDoc(ref, { hidden });
+                logger.info(LOG_SERVICE.PRODUCT, `Product ${hidden ? 'hidden' : 'published'}`, { productId: id, productName: snap.data().name, hidden, adminUid });
                 return { id: snap.id, ...snap.data(), hidden };
             }
         } catch (err) {
-            console.error('toggleProductVisibility error:', err);
+            logger.error(LOG_SERVICE.PRODUCT, 'toggleProductVisibility failed', { productId: id, errorMessage: err.message });
             throw err;
         }
     },
 
-    deleteProduct: async (id) => {
+    deleteProduct: async (id, adminUid) => {
         try {
-            await deleteDoc(doc(firestore, COLLECTIONS.products, id));
+            const ref = doc(firestore, COLLECTIONS.products, id);
+            const snap = await getDoc(ref);
+            const name = snap.exists() ? snap.data().name : 'unknown';
+            await deleteDoc(ref);
+            logger.warn(LOG_SERVICE.PRODUCT, 'Product deleted', { productId: id, productName: name, adminUid });
         } catch (err) {
-            console.error('deleteProduct error:', err);
+            logger.error(LOG_SERVICE.PRODUCT, 'deleteProduct failed', { productId: id, errorMessage: err.message, adminUid });
             throw err;
         }
     },
@@ -173,6 +190,7 @@ export const db = {
     // ─── Orders ─────────────────────────────────────────────
     saveOrder: async (orderData) => {
         try {
+            const timer = startTimer('saveOrder');
             const estimatedDays = 5 + Math.floor(Math.random() * 3);
             const deliveryDate = new Date();
             deliveryDate.setDate(deliveryDate.getDate() + estimatedDays);
@@ -186,9 +204,25 @@ export const db = {
                 statusHistory: [{ status: 'Order Placed', date: new Date().toISOString() }],
             };
             const ref = await addDoc(collection(firestore, COLLECTIONS.orders), data);
+            logger.info(LOG_SERVICE.ORDER, 'Order created', {
+                orderId,
+                userId: orderData.customer?.uid,
+                total: orderData.total,
+                itemCount: orderData.items?.length,
+                paymentMethod: orderData.paymentMethod,
+            });
+            // Log payment event
+            logger.info(LOG_SERVICE.PAYMENT, `Payment via ${orderData.paymentMethod}`, {
+                orderId,
+                amount: orderData.total,
+                method: orderData.paymentMethod,
+                status: 'success',
+            });
+            timer.end(LOG_SERVICE.ORDER, { orderId });
             return { id: ref.id, ...data };
         } catch (err) {
-            console.error('saveOrder error:', err);
+            logger.error(LOG_SERVICE.ORDER, 'Order creation failed', { errorMessage: err.message, userId: orderData.customer?.uid });
+            logger.error(LOG_SERVICE.PAYMENT, 'Payment failed — order not created', { errorMessage: err.message, method: orderData.paymentMethod, amount: orderData.total });
             throw err;
         }
     },
@@ -199,7 +233,7 @@ export const db = {
             return snap.docs.map(d => ({ id: d.id, ...d.data() }))
                 .sort((a, b) => new Date(b.date) - new Date(a.date));
         } catch (err) {
-            console.error('getOrders error:', err);
+            logger.error(LOG_SERVICE.ORDER, 'getOrders failed', { errorMessage: err.message });
             return [];
         }
     },
@@ -214,22 +248,27 @@ export const db = {
                 (o.customer?.phone && o.customer.phone.includes(queryStr.trim()))
             );
         } catch (err) {
-            console.error('getOrderByIdOrPhone error:', err);
+            logger.error(LOG_SERVICE.ORDER, 'getOrderByIdOrPhone failed', { query: queryStr, errorMessage: err.message });
             return [];
         }
     },
 
-    updateOrderStatus: async (id, newStatus) => {
+    updateOrderStatus: async (id, newStatus, adminUid) => {
         try {
             const ref = doc(firestore, COLLECTIONS.orders, id);
             const snap = await getDoc(ref);
             if (snap.exists()) {
+                const prevStatus = snap.data().status;
                 const history = snap.data().statusHistory || [];
                 history.push({ status: newStatus, date: new Date().toISOString() });
                 await updateDoc(ref, { status: newStatus, statusHistory: history });
+                logger.info(LOG_SERVICE.ORDER, 'Order status updated', { orderId: snap.data().orderId || id, prevStatus, newStatus, adminUid });
+                if (newStatus === 'Cancelled') {
+                    logger.warn(LOG_SERVICE.ORDER, 'Order cancelled', { orderId: snap.data().orderId || id, adminUid });
+                }
             }
         } catch (err) {
-            console.error('updateOrderStatus error:', err);
+            logger.error(LOG_SERVICE.ORDER, 'updateOrderStatus failed', { orderId: id, newStatus, errorMessage: err.message });
         }
     },
 
