@@ -1,5 +1,6 @@
-import { AlertTriangle, BarChart3, Eye, EyeOff, FileText, Lock, LogOut, Mail, Package, Pencil, Plus, Search, ShoppingBag, Trash2, TrendingUp, X } from 'lucide-react';
+import { AlertTriangle, BarChart3, Camera, Database, Eye, EyeOff, FileText, ImagePlus, Lock, LogOut, Mail, Package, Pencil, Plus, Search, ShoppingBag, Trash2, TrendingUp, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import LogViewer from '../components/LogViewer';
 import { useAuth } from '../context/AuthContext';
 import { db } from '../data/mockDb';
 
@@ -14,6 +15,10 @@ export default function AdminPage() {
     const [searchTerm, setSearchTerm] = useState('');
     const [filterCategory, setFilterCategory] = useState('All');
     const [deleteConfirm, setDeleteConfirm] = useState(null);
+    const [seedLoading, setSeedLoading] = useState(false);
+    const [seedMessage, setSeedMessage] = useState(null);
+    const [mainImage, setMainImage] = useState(null); // base64 or URL
+    const [extraImages, setExtraImages] = useState([]); // [base64 or URL]
 
     // Login state
     const [email, setEmail] = useState('');
@@ -82,11 +87,46 @@ export default function AdminPage() {
         );
     }
 
+    // ─── Image Helpers ──────────────────────────────────────
+    const compressImage = (file, maxWidth = 600) => {
+        return new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    const ratio = Math.min(maxWidth / img.width, 1);
+                    canvas.width = img.width * ratio;
+                    canvas.height = img.height * ratio;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    resolve(canvas.toDataURL('image/jpeg', 0.7));
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    };
+
+    const handleMainImagePick = async (e) => {
+        const file = e.target.files[0];
+        if (file) setMainImage(await compressImage(file));
+    };
+
+    const handleExtraImagesPick = async (e) => {
+        const files = Array.from(e.target.files);
+        const compressed = await Promise.all(files.map(f => compressImage(f)));
+        setExtraImages(prev => [...prev, ...compressed].slice(0, 5));
+    };
+
+    const removeExtraImage = (idx) => {
+        setExtraImages(prev => prev.filter((_, i) => i !== idx));
+    };
+
     // ─── Product Save Handler ───────────────────────────────
     const handleSaveProduct = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
-        const extraImages = (fd.get('extraImages') || '').split('\n').map(s => s.trim()).filter(Boolean);
         const data = {
             name: fd.get('name'),
             price: +fd.get('price'),
@@ -95,8 +135,8 @@ export default function AdminPage() {
             category: fd.get('category'),
             stock: +fd.get('stock'),
             description: fd.get('description'),
-            image: fd.get('image') || 'https://images.pexels.com/photos/1191531/pexels-photo-1191531.jpeg?auto=compress&cs=tinysrgb&w=600',
-            images: extraImages,
+            image: mainImage || editProduct?.image || 'https://images.pexels.com/photos/1191531/pexels-photo-1191531.jpeg?auto=compress&cs=tinysrgb&w=600',
+            images: extraImages.length > 0 ? extraImages : (editProduct?.images || []),
             isNew: fd.get('isNew') === 'on',
             hidden: fd.get('hidden') === 'on',
             rating: editProduct?.rating || 4.5,
@@ -109,6 +149,8 @@ export default function AdminPage() {
         }
         setEditProduct(null);
         setShowForm(false);
+        setMainImage(null);
+        setExtraImages([]);
         refresh();
     };
 
@@ -131,6 +173,28 @@ export default function AdminPage() {
     const handleStatusChange = async (orderId, newStatus) => {
         await db.updateOrderStatus(orderId, newStatus, adminSession?.uid);
         refresh();
+    };
+
+    const handleDeliveryDateChange = async (orderId, dateValue) => {
+        if (!dateValue) return;
+        await db.updateDeliveryDate(orderId, new Date(dateValue).toISOString());
+        refresh();
+    };
+
+    // ─── Seed Database Handler ──────────────────────────────
+    const handleSeed = async () => {
+        setSeedLoading(true);
+        setSeedMessage(null);
+        try {
+            const result = await db.forceSeed();
+            setSeedMessage(result);
+            if (result.success) {
+                await refresh();
+            }
+        } catch (err) {
+            setSeedMessage({ success: false, message: err.message });
+        }
+        setSeedLoading(false);
     };
 
     // ─── Filtered Products ──────────────────────────────────
@@ -205,6 +269,35 @@ export default function AdminPage() {
                         <div className="quick-stat"><span>Hidden Products</span><strong>{report.hiddenCount}</strong></div>
                         <div className="quick-stat"><span>Out of Stock</span><strong>{report.outOfStockCount}</strong></div>
                     </div>
+
+                    {/* Seed Database Section */}
+                    <div className="top-products-card" style={{ marginTop: '1rem' }}>
+                        <h3>🗄️ Database Management</h3>
+                        <p style={{ fontSize: '0.85rem', color: 'var(--text-light)', margin: '0.5rem 0 1rem' }}>
+                            Seed the database with 20 sample products. This will clear existing products and insert fresh demo data.
+                        </p>
+                        {seedMessage && (
+                            <div style={{
+                                padding: '0.75rem',
+                                borderRadius: '8px',
+                                marginBottom: '0.75rem',
+                                background: seedMessage.success ? '#e8f5e9' : '#ffebee',
+                                color: seedMessage.success ? '#2e7d32' : '#c62828',
+                                fontSize: '0.85rem',
+                            }}>
+                                {seedMessage.success ? '✅' : '❌'} {seedMessage.message}
+                            </div>
+                        )}
+                        <button
+                            className="btn-add-product"
+                            onClick={handleSeed}
+                            disabled={seedLoading}
+                            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                        >
+                            {seedLoading ? <span className="spinner-sm" /> : <Database size={16} />}
+                            {seedLoading ? 'Seeding Database...' : 'Seed Database'}
+                        </button>
+                    </div>
                 </div>
             )}
 
@@ -271,13 +364,51 @@ export default function AdminPage() {
                                     </select>
                                 </div>
                                 <div className="form-group">
-                                    <label>Main Image URL *</label>
-                                    <input name="image" defaultValue={editProduct?.image} placeholder="https://images.pexels.com/..." />
+                                    <label>Main Product Image *</label>
+                                    <div className="img-upload-zone">
+                                        {(mainImage || editProduct?.image) ? (
+                                            <div className="img-preview-wrap">
+                                                <img src={mainImage || editProduct?.image} alt="Preview" className="img-preview" />
+                                                <button type="button" className="img-remove-btn" onClick={() => { setMainImage(null); if (editProduct) editProduct.image = null; }}>
+                                                    <X size={14} />
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <div className="img-upload-placeholder">
+                                                <ImagePlus size={28} />
+                                                <span>Tap to select image</span>
+                                            </div>
+                                        )}
+                                        <div className="img-upload-btns">
+                                            <label className="img-upload-btn">
+                                                <ImagePlus size={14} /> Gallery
+                                                <input type="file" accept="image/*" onChange={handleMainImagePick} hidden />
+                                            </label>
+                                            <label className="img-upload-btn">
+                                                <Camera size={14} /> Camera
+                                                <input type="file" accept="image/*" capture="environment" onChange={handleMainImagePick} hidden />
+                                            </label>
+                                        </div>
+                                    </div>
                                 </div>
                                 <div className="form-group">
-                                    <label>Additional Image URLs (one per line)</label>
-                                    <textarea name="extraImages" rows="3" defaultValue={(editProduct?.images || []).join('\n')}
-                                        placeholder="https://image1.jpg&#10;https://image2.jpg&#10;https://image3.jpg" />
+                                    <label>Additional Images (up to 5)</label>
+                                    <div className="extra-imgs-grid">
+                                        {(extraImages.length > 0 ? extraImages : (editProduct?.images || [])).map((img, idx) => (
+                                            <div key={idx} className="extra-img-thumb">
+                                                <img src={img} alt={`Extra ${idx + 1}`} />
+                                                <button type="button" className="img-remove-btn-sm" onClick={() => removeExtraImage(idx)}>
+                                                    <X size={10} />
+                                                </button>
+                                            </div>
+                                        ))}
+                                        {(extraImages.length > 0 ? extraImages : (editProduct?.images || [])).length < 5 && (
+                                            <label className="extra-img-add">
+                                                <Plus size={20} />
+                                                <input type="file" accept="image/*" multiple onChange={handleExtraImagesPick} hidden />
+                                            </label>
+                                        )}
+                                    </div>
                                 </div>
                                 <div className="form-group">
                                     <label>Description</label>
@@ -383,12 +514,12 @@ export default function AdminPage() {
                         <div className="admin-table-wrap">
                             <table className="admin-table">
                                 <thead>
-                                    <tr><th>Order ID</th><th>Customer</th><th>Total</th><th>Payment</th><th>Status</th></tr>
+                                    <tr><th>Order ID</th><th>Customer</th><th>Total</th><th>Payment</th><th>Status</th><th>Delivery Date</th></tr>
                                 </thead>
                                 <tbody>
                                     {orders.map(o => (
                                         <tr key={o.id}>
-                                            <td><strong>{o.id}</strong><br /><small>{new Date(o.date).toLocaleDateString()}</small></td>
+                                            <td><strong>{o.orderId || o.id}</strong><br /><small>{new Date(o.date).toLocaleDateString()}</small></td>
                                             <td>{o.customer?.name}<br /><small>{o.customer?.phone}</small></td>
                                             <td>₹{o.total.toLocaleString()}</td>
                                             <td>{o.paymentMethod}</td>
@@ -396,6 +527,16 @@ export default function AdminPage() {
                                                 <select value={o.status} onChange={e => handleStatusChange(o.id, e.target.value)} className="status-select">
                                                     {db.ORDER_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
                                                 </select>
+                                            </td>
+                                            <td>
+                                                <input
+                                                    type="date"
+                                                    className="delivery-date-input"
+                                                    value={o.estimatedDelivery ? new Date(o.estimatedDelivery).toISOString().split('T')[0] : ''}
+                                                    onChange={e => handleDeliveryDateChange(o.id, e.target.value)}
+                                                    min={new Date().toISOString().split('T')[0]}
+                                                />
+                                                {!o.estimatedDelivery && <small style={{ color: '#e74c3c', display: 'block', marginTop: '2px' }}>Not set</small>}
                                             </td>
                                         </tr>
                                     ))}

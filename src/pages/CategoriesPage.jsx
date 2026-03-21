@@ -2,7 +2,7 @@ import { Search, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import ProductCard from '../components/ProductCard';
-import { db } from '../data/mockDb';
+import { useProducts } from '../context/ProductContext';
 
 const CATS = ['All', 'Pearls', 'Designer Sets', '1 Gram Gold', 'Fancy Collections'];
 const SORT_OPTIONS = [
@@ -14,16 +14,12 @@ const SORT_OPTIONS = [
 
 export default function CategoriesPage() {
     const [searchParams, setSearchParams] = useSearchParams();
-    const [products, setProducts] = useState([]);
+    const { products, loading } = useProducts();
     const [search, setSearch] = useState(searchParams.get('search') || '');
     const [category, setCategory] = useState(searchParams.get('cat') || 'All');
     const [sort, setSort] = useState('popular');
     const [priceRange, setPriceRange] = useState([0, 30000]);
     const [showFilters, setShowFilters] = useState(false);
-
-    useEffect(() => {
-        db.getProducts().then(setProducts);
-    }, []);
 
     useEffect(() => {
         const cat = searchParams.get('cat');
@@ -43,6 +39,7 @@ export default function CategoriesPage() {
     else if (sort === 'price-low') filtered.sort((a, b) => a.price - b.price);
     else if (sort === 'price-high') filtered.sort((a, b) => b.price - a.price);
     else if (sort === 'newest') filtered.sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0));
+    if (loading) return <div className="page-loader"><div className="spinner" /></div>;
 
     return (
         <div className="categories-page fade-in">

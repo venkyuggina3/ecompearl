@@ -3,32 +3,28 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ProductCard from '../components/ProductCard';
 import { useCart } from '../context/CartContext';
+import { useProducts } from '../context/ProductContext';
 import { useWishlist } from '../context/WishlistContext';
-import { db } from '../data/mockDb';
 
 export default function ProductDetailPage() {
     const { id } = useParams();
     const navigate = useNavigate();
     const { addToCart } = useCart();
     const { toggle, isWishlisted } = useWishlist();
-    const [product, setProduct] = useState(null);
-    const [related, setRelated] = useState([]);
+    const { products, getProductById, loading } = useProducts();
     const [qty, setQty] = useState(1);
     const [added, setAdded] = useState(false);
 
     useEffect(() => {
-        db.getProductById(id).then(p => {
-            setProduct(p);
-            if (p) {
-                db.getProducts().then(all => {
-                    setRelated(all.filter(a => a.category === p.category && a.id !== p.id).slice(0, 4));
-                });
-            }
-        });
         window.scrollTo(0, 0);
     }, [id]);
 
-    if (!product) return <div className="page-loader"><div className="spinner" /></div>;
+    if (loading) return <div className="page-loader"><div className="spinner" /></div>;
+
+    const product = getProductById(id);
+    if (!product) return <div className="empty-state-lg"><h3>Product Not Found</h3></div>;
+
+    const related = products.filter(a => a.category === product.category && a.id !== product.id).slice(0, 4);
 
     const wishlisted = isWishlisted(product.id);
     const discount = product.originalPrice

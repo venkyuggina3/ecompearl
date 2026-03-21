@@ -1,26 +1,24 @@
 import { Heart } from 'lucide-react';
-import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ProductCard from '../components/ProductCard';
+import { useProducts } from '../context/ProductContext';
 import { useWishlist } from '../context/WishlistContext';
-import { db } from '../data/mockDb';
 
 export default function WishlistPage() {
     const navigate = useNavigate();
     const { wishlistIds } = useWishlist();
-    const [products, setProducts] = useState([]);
+    const { products, loading } = useProducts();
 
-    useEffect(() => {
-        db.getProducts().then(all => {
-            setProducts(all.filter(p => wishlistIds.includes(p.id)));
-        });
-    }, [wishlistIds]);
+    // Filter wishlist items from global context
+    const wishlistProducts = products.filter(p => wishlistIds.includes(p.id));
+
+    if (loading) return <div className="page-loader"><div className="spinner" /></div>;
 
     return (
         <div className="wishlist-page fade-in">
             <h1 className="page-title">My Wishlist</h1>
 
-            {products.length === 0 ? (
+            {wishlistProducts.length === 0 ? (
                 <div className="empty-state-lg">
                     <Heart size={64} strokeWidth={1} />
                     <h3>Your wishlist is empty</h3>
@@ -29,7 +27,7 @@ export default function WishlistPage() {
                 </div>
             ) : (
                 <div className="product-grid">
-                    {products.map(p => <ProductCard key={p.id} product={p} />)}
+                    {wishlistProducts.map(p => <ProductCard key={p.id} product={p} />)}
                 </div>
             )}
         </div>

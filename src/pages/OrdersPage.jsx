@@ -1,37 +1,63 @@
-import { Package, Search } from 'lucide-react';
+import { Package, Search, User } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import StatusTimeline from '../components/StatusTimeline';
+import { useAuth } from '../context/AuthContext';
 import { db } from '../data/mockDb';
 
 export default function OrdersPage() {
+    const navigate = useNavigate();
+    const { user, isLoggedIn } = useAuth();
     const [orders, setOrders] = useState([]);
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState(null);
     const [expandedId, setExpandedId] = useState(null);
 
     useEffect(() => {
-        db.getOrders().then(setOrders);
-    }, []);
+        if (isLoggedIn && user?.phone) {
+            db.getUserOrders(user.phone).then(setOrders);
+        } else {
+            setOrders([]);
+        }
+    }, [isLoggedIn, user?.phone]);
 
     const handleSearch = async () => {
         if (!searchQuery.trim()) return;
-        const results = await db.getOrderByIdOrPhone(searchQuery);
+        // Search only within the current user's orders
+        const results = await db.getOrderByIdOrPhone(searchQuery, user?.phone);
         setSearchResults(results);
     };
 
     const displayOrders = searchResults !== null ? searchResults : orders;
 
+    // Not logged in — prompt to login
+    if (!isLoggedIn) {
+        return (
+            <div className="orders-page fade-in">
+                <h1 className="page-title">My Orders</h1>
+                <div className="empty-state-lg">
+                    <User size={64} strokeWidth={1} />
+                    <h3>Please login to view your orders</h3>
+                    <p>Your order history will appear here after you login.</p>
+                    <button className="btn-primary-md" style={{ marginTop: '1rem' }} onClick={() => navigate('/profile')}>
+                        Login / Register
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="orders-page fade-in">
             <h1 className="page-title">My Orders</h1>
 
-            {/* Search by Order ID or Phone */}
+            {/* Search by Order ID */}
             <div className="order-search-wrap">
                 <Search size={18} className="search-icon" />
                 <input
                     type="text"
                     className="search-input"
-                    placeholder="Track by Order ID or Mobile Number..."
+                    placeholder="Track by Order ID..."
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleSearch()}
@@ -49,7 +75,7 @@ export default function OrdersPage() {
                 <div className="empty-state-lg">
                     <Package size={64} strokeWidth={1} />
                     <h3>{searchResults !== null ? 'No orders found' : 'No orders yet'}</h3>
-                    <p>{searchResults !== null ? 'Try a different Order ID or phone number.' : 'Your order history will appear here.'}</p>
+                    <p>{searchResults !== null ? 'Try a different Order ID.' : 'Your order history will appear here.'}</p>
                 </div>
             ) : (
                 <div className="orders-list">
@@ -57,7 +83,7 @@ export default function OrdersPage() {
                         <div key={order.id} className="order-card-v2">
                             <div className="order-card-header" onClick={() => setExpandedId(expandedId === order.id ? null : order.id)}>
                                 <div>
-                                    <h3 className="order-card-id">{order.id}</h3>
+                                    <h3 className="order-card-id">{order.orderId || order.id}</h3>
                                     <span className="order-card-date">{new Date(order.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                                 </div>
                                 <div className="order-card-right">
@@ -86,8 +112,10 @@ export default function OrdersPage() {
                                         <h4>Tracking Status</h4>
                                         <StatusTimeline currentStatus={order.status} />
                                     </div>
-                                    {order.estimatedDelivery && (
+                                    {order.estimatedDelivery ? (
                                         <p className="est-delivery">Estimated Delivery: {new Date(order.estimatedDelivery).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                                    ) : (
+                                        <p className="est-delivery" style={{ color: 'var(--text-lighter)', fontStyle: 'italic' }}>Delivery date will be updated soon</p>
                                     )}
                                     <p className="order-payment-info">Payment: {order.paymentMethod}</p>
                                 </div>

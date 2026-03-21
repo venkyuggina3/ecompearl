@@ -35,17 +35,30 @@ export function AuthProvider({ children }) {
     }, []);
 
     // ─── Customer Auth ────────────────────────────────────────
-    const login = (userData) => {
+    const login = async (userData) => {
         const u = db.saveUser(userData);
         setUser(u);
+        // Clear any stale admin session when a regular user logs in
+        if (adminSession) {
+            try { await signOut(auth); } catch { /* ignore */ }
+            db.clearAdminSession();
+            setAdminSession(null);
+            logger.info(LOG_SERVICE.AUTH, 'Cleared stale admin session on customer login');
+        }
         logger.info(LOG_SERVICE.AUTH, 'Customer login success', { phone: userData.phone, uid: userData.uid });
         return u;
     };
 
-    const logout = () => {
+    const logout = async () => {
         logger.info(LOG_SERVICE.AUTH, 'Customer logout', { userId: user?.uid });
         db.logout();
         setUser(null);
+        // Also clear any admin session so it doesn't bleed into guest accounts
+        if (adminSession) {
+            try { await signOut(auth); } catch { /* ignore */ }
+            db.clearAdminSession();
+            setAdminSession(null);
+        }
     };
 
     // ─── Admin Auth (Firebase email/password) ─────────────────

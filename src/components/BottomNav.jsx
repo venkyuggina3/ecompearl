@@ -1,4 +1,4 @@
-import { Gem, HelpCircle, Home, LayoutGrid, ShoppingBag, User } from 'lucide-react';
+import { Gem, Home, LayoutGrid, ShoppingBag, User } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 
@@ -13,7 +13,7 @@ const TABS = [
 export default function BottomNav() {
     const navigate = useNavigate();
     const location = useLocation();
-    const { itemCount } = useCart();
+    const { count } = useCart();
 
     return (
         <nav className="bottom-nav">
@@ -27,21 +27,15 @@ export default function BottomNav() {
                         onClick={() => navigate(tab.path)}
                     >
                         <div className="bottom-nav-icon-wrap">
-                            <tab.icon size={20} strokeWidth={isActive ? 2.2 : 1.5} />
-                            {tab.path === '/cart' && itemCount > 0 && (
-                                <span className="bottom-nav-badge">{itemCount}</span>
+                            <tab.icon size={24} strokeWidth={isActive ? 2.5 : 2} />
+                            {tab.path === '/cart' && count > 0 && (
+                                <span className="bottom-nav-badge">{count}</span>
                             )}
                         </div>
                         <span className="bottom-nav-label">{tab.label}</span>
                     </button>
                 );
             })}
-            <button className="bottom-nav-item help-btn" onClick={() => { }}>
-                <div className="bottom-nav-icon-wrap">
-                    <HelpCircle size={20} strokeWidth={1.5} />
-                </div>
-                <span className="bottom-nav-label"></span>
-            </button>
         </nav>
     );
 }

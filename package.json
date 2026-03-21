@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "firebase": "^12.10.0",
+    "firebase": "^10.14.1",
     "lucide-react": "^0.344.0",
     "qrcode": "^1.5.4",
     "qrcode.react": "^4.2.0",

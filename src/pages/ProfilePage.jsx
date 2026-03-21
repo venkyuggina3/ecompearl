@@ -1,4 +1,4 @@
-import { ChevronRight, ClipboardList, Heart, LogOut, Shield, User } from 'lucide-react';
+import { ChevronRight, ClipboardList, Heart, Loader2, LogOut, Shield, User } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import QRCodeCard from '../components/QRCodeCard';
@@ -6,24 +6,54 @@ import { useAuth } from '../context/AuthContext';
 
 export default function ProfilePage() {
     const navigate = useNavigate();
-    const { user, login, logout, isLoggedIn, isAdmin } = useAuth();
+    const { user, logout, isLoggedIn, isAdmin, adminSession, sendOTP, verifyOTP } = useAuth();
     const [step, setStep] = useState('phone'); // phone, otp, done
     const [phone, setPhone] = useState('');
     const [name, setName] = useState('');
     const [otp, setOtp] = useState('');
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
 
-    const handleSendOtp = (e) => {
+    // ── Step 1: Send real OTP via Firebase ───────────────────
+    const handleSendOtp = async (e) => {
         e.preventDefault();
-        if (phone.length < 10) return alert('Please enter a valid phone number');
-        setStep('otp');
+        setError('');
+        if (phone.length < 10) return setError('Please enter a valid 10-digit mobile number.');
+        setLoading(true);
+        try {
+            await sendOTP(phone, 'recaptcha-container');
+            setStep('otp');
+        } catch (err) {
+            setError(err.message || 'Failed to send OTP. Please try again.');
+            // Reset reCAPTCHA so user can retry
+            if (window.recaptchaVerifier) {
+                window.recaptchaVerifier.clear();
+                window.recaptchaVerifier = null;
+            }
+        } finally {
+            setLoading(false);
+        }
     };
 
-    const handleVerifyOtp = (e) => {
+    // ── Step 2: Verify OTP via Firebase ──────────────────────
+    const handleVerifyOtp = async (e) => {
         e.preventDefault();
-        if (otp.length < 4) return alert('Please enter 4-digit OTP');
-        // Simulated OTP — any 4 digits work
-        login({ name, phone, role: phone === '9999999999' ? 'admin' : 'user' });
-        setStep('done');
+        setError('');
+        if (otp.length < 6) return setError('Please enter the 6-digit OTP sent to your phone.');
+        setLoading(true);
+        try {
+            // verifyOTP saves user to db and sets auth state
+            const loggedInUser = await verifyOTP(otp);
+            // Save the name provided (verifyOTP may not have it)
+            if (loggedInUser && name) {
+                localStorage.setItem('rp_user', JSON.stringify({ ...loggedInUser, name }));
+            }
+            setStep('done');
+        } catch (err) {
+            setError(err.message || 'Invalid OTP. Please check and try again.');
+        } finally {
+            setLoading(false);
+        }
     };
 
     const handleLogout = () => {
@@ -32,9 +62,21 @@ export default function ProfilePage() {
         setPhone('');
         setName('');
         setOtp('');
+        setError('');
     };
 
-    // ─── Not logged in ───
+    const handleChangeNumber = () => {
+        setStep('phone');
+        setOtp('');
+        setError('');
+        // Clear reCAPTCHA so it can reinitialise
+        if (window.recaptchaVerifier) {
+            window.recaptchaVerifier.clear();
+            window.recaptchaVerifier = null;
+        }
+    };
+
+    // ─── Not logged in ────────────────────────────────────────
     if (!isLoggedIn) {
         return (
             <div className="profile-page fade-in">
@@ -45,39 +87,69 @@ export default function ProfilePage() {
                     {step === 'phone' && (
                         <form onSubmit={handleSendOtp}>
                             <h2>Login / Register</h2>
-                            <p className="auth-hint">Enter your details to get started</p>
-                            <div className="form-group">
+                            <p className="auth-hint">Enter your mobile number to receive an OTP</p>
+                            <div className="form-group" style={{ textAlign: 'left' }}>
                                 <label>Your Name</label>
                                 <input type="text" required value={name} onChange={e => setName(e.target.value)} placeholder="Full Name" />
                             </div>
-                            <div className="form-group">
+                            <div className="form-group" style={{ textAlign: 'left' }}>
                                 <label>Mobile Number</label>
-                                <input type="tel" required value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 9999999999" maxLength="10" />
+                                <div className="phone-input-group">
+                                    <span className="phone-prefix">+91</span>
+                                    <input
+                                        type="tel"
+                                        required
+                                        value={phone}
+                                        onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                                        placeholder="10-digit mobile number"
+                                        maxLength="10"
+                                        inputMode="numeric"
+                                    />
+                                </div>
                             </div>
-                            <button type="submit" className="btn-primary-md">Send OTP</button>
-                            <p className="admin-hint">💡 Use phone <b>9999999999</b> for Admin access</p>
+                            {error && <p className="auth-error">{error}</p>}
+                            {/* Invisible reCAPTCHA container — required by Firebase */}
+                            <div id="recaptcha-container" />
+                            <button type="submit" className="btn-primary-md btn-full" disabled={loading}>
+                                {loading ? <><Loader2 size={16} style={{ animation: 'spin 0.8s linear infinite', marginRight: 6 }} /> Sending OTP…</> : 'Send OTP'}
+                            </button>
                         </form>
                     )}
 
                     {step === 'otp' && (
                         <form onSubmit={handleVerifyOtp}>
                             <h2>Enter OTP</h2>
-                            <p className="auth-hint">We sent a code to +91 {phone}</p>
+                            <p className="auth-hint">We sent a 6-digit code to <strong>+91 {phone}</strong></p>
                             <div className="form-group">
-                                <input type="text" required value={otp} onChange={e => setOtp(e.target.value)}
-                                    placeholder="Enter 4-digit OTP" maxLength="4" className="otp-input" />
+                                <input
+                                    type="text"
+                                    required
+                                    value={otp}
+                                    onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                    placeholder="Enter 6-digit OTP"
+                                    maxLength="6"
+                                    className="otp-input"
+                                    inputMode="numeric"
+                                    autoFocus
+                                />
                             </div>
-                            <button type="submit" className="btn-primary-md">Verify & Login</button>
-                            <p className="auth-hint" style={{ cursor: 'pointer' }} onClick={() => setStep('phone')}>← Change number</p>
-                            <p className="admin-hint">🔓 Enter any 4 digits (simulated OTP)</p>
+                            {error && <p className="auth-error">{error}</p>}
+                            <button type="submit" className="btn-primary-md" disabled={loading}>
+                                {loading ? <><Loader2 size={16} style={{ animation: 'spin 0.8s linear infinite' }} /> Verifying…</> : 'Verify & Login'}
+                            </button>
+                            <p className="auth-hint" style={{ cursor: 'pointer', marginTop: '0.75rem' }} onClick={handleChangeNumber}>
+                                ← Change number
+                            </p>
                         </form>
                     )}
                 </div>
+
+                <QRCodeCard />
             </div>
         );
     }
 
-    // ─── Logged in ───
+    // ─── Logged in ────────────────────────────────────────────
     return (
         <div className="profile-page fade-in">
             <h1 className="page-title">My Account</h1>
@@ -96,7 +168,7 @@ export default function ProfilePage() {
                 <button className="profile-menu-item" onClick={() => navigate('/orders')}>
                     <ClipboardList size={20} /> <span>Order History</span> <ChevronRight size={18} />
                 </button>
-                {isAdmin && (
+                {isAdmin && adminSession && (
                     <button className="profile-menu-item admin" onClick={() => navigate('/admin')}>
                         <Shield size={20} /> <span>Admin Panel</span> <ChevronRight size={18} />
                     </button>
@@ -105,8 +177,6 @@ export default function ProfilePage() {
                     <LogOut size={20} /> <span>Logout</span>
                 </button>
             </div>
-
-            <QRCodeCard />
         </div>
     );
 }

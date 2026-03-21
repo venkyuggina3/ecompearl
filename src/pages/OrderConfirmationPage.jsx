@@ -10,16 +10,18 @@ export default function OrderConfirmationPage() {
 
     useEffect(() => {
         db.getOrders().then(orders => {
-            const found = orders.find(o => o.id === orderId);
+            const found = orders.find(o => o.id === orderId || o.orderId === orderId);
             setOrder(found);
         });
     }, [orderId]);
 
     if (!order) return <div className="page-loader"><div className="spinner" /></div>;
 
-    const deliveryDate = new Date(order.estimatedDelivery).toLocaleDateString('en-IN', {
-        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
-    });
+    const deliveryDate = order.estimatedDelivery
+        ? new Date(order.estimatedDelivery).toLocaleDateString('en-IN', {
+            weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+        })
+        : null;
 
     return (
         <div className="confirmation-page fade-in">
@@ -32,7 +34,7 @@ export default function OrderConfirmationPage() {
 
                 <div className="order-id-display">
                     <Package size={20} />
-                    <span>{order.id}</span>
+                    <span>{order.orderId || order.id}</span>
                 </div>
 
                 <div className="confirmation-details">
@@ -40,7 +42,11 @@ export default function OrderConfirmationPage() {
                         <Calendar size={18} />
                         <div>
                             <strong>Estimated Delivery</strong>
-                            <p>{deliveryDate}</p>
+                            {deliveryDate ? (
+                                <p>{deliveryDate}</p>
+                            ) : (
+                                <p style={{ color: 'var(--text-lighter)', fontStyle: 'italic' }}>Will be updated by admin</p>
+                            )}
                         </div>
                     </div>
                     <div className="conf-detail">
